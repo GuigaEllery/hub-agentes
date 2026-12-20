@@ -1,3 +1,6 @@
+	# ONDE COLAR: dentro do bloco "srv1634591.hstgr.cloud { ... }", logo depois
+	# da linha "# --- fim Pré-diagnóstico NR-1 ---" e antes do "file_server" final.
+	# (Conferido no Caddyfile da VPS em 20/12/2026: nenhuma rota usa /hub.)
 	# --- Hub de agentes (contêiner hub-agentes em /docker/hub-agentes, rede palpitelo-portal_default) ---
 	# Bloco isolado: só pega endereços que começam com /hub. Não altera nenhuma
 	# rota do portal, do Arquivo Zero, do LCNR1 nem do Pré-diagnóstico NR-1.
