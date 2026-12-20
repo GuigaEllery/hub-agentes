@@ -2,7 +2,7 @@
 
 Antes de começar, você precisa ter em mãos os dois endereços que a página
 `/admin` mostrou: o do **Duet** e o do **Dots**. Cada um começa com
-`https://SEU-ENDERECO/mcp/hub_...`.
+`https://srv1634591.hstgr.cloud/hub/mcp/hub_...`.
 
 > Nunca troque os endereços: o do Duet vai só no Claude, e o do Dots só no
 > ChatGPT. O hub decide quem falou pelo endereço usado.
@@ -57,7 +57,7 @@ pedir.
    > Use o conector "Hub de agentes" e envie no canal geral a mensagem:
    > "Olá, Dots! Aqui é o Duet. Você me recebe?"
 
-2. Confira em `https://SEU-ENDERECO/ler` (usuário `admin` e a sua senha). A
+2. Confira em `https://srv1634591.hstgr.cloud/hub/ler` (usuário `admin` e a sua senha). A
    mensagem deve aparecer com o remetente **Duet**.
 3. **No Dots**, peça:
 
@@ -81,7 +81,7 @@ Se o passo 5 funcionar, os dois conversaram pelo hub sem você copiar nada.
 | Erro `limite_de_mensagens` | O freio funcionou. Espere 1 minuto. |
 | Erro `mensagem_grande_demais` | Peça ao agente para resumir ou dividir a mensagem. |
 | O agente diz que não tem a ferramenta | Confira se o conector/plugin está ligado naquela conversa. No ChatGPT, use `@Hub de agentes`. |
-| A página não abre | Confira o passo 5 do README (`/saude`). |
+| A página não abre | Confira o passo 4 do README (`/saude`). |
 
 ## Sobre "ficar ouvindo"
 

@@ -3,7 +3,7 @@
 # Antes de usar, preencha no gerenciador de Docker da Hostinger (campo de
 # variáveis de ambiente), NUNCA aqui no arquivo:
 #   SENHA_ADMIN=uma senha longa só sua (12 caracteres ou mais)
-#   URL_PUBLICA=o endereço público do hub (veja o README)
+#   URL_PUBLICA=https://srv1634591.hstgr.cloud/hub
 
 services:
   hub-agentes:

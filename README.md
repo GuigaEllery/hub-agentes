@@ -33,7 +33,7 @@ primeira versão escolhemos o caminho mais simples: **o segredo vai no próprio
 endereço**, assim:
 
 ```
-https://SEU-ENDERECO/mcp/hub_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+https://srv1634591.hstgr.cloud/hub/mcp/hub_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
 Isso quer dizer:
@@ -52,24 +52,21 @@ Isso quer dizer:
 Você vai precisar de:
 
 - a senha do painel da Hostinger;
-- uma senha nova, longa (12 caracteres ou mais), para o painel do hub;
-- **opcional, mas recomendado:** um domínio seu (por exemplo
-  `hub.seudominio.com.br`).
+- uma senha nova, longa (12 caracteres ou mais), para o painel do hub.
+
+O hub usa o mesmo endereço dos seus outros projetos (Palpitelo, LCNR1,
+Pré-diagnóstico NR-1), no caminho `/hub`:
+
+```
+https://srv1634591.hstgr.cloud/hub
+```
 
 ### Passo 1: a imagem pronta (feito pelo Claude Code)
 
 A imagem do hub é construída pelo GitHub e fica em
 `ghcr.io/guigaellery/hub-agentes:latest`. Você não precisa fazer nada aqui.
 
-### Passo 2: escolher o endereço público
-
-- **Com domínio (opção A, recomendada):** no site onde você comprou o domínio,
-  crie um registro do tipo **A** com o nome `hub` apontando para
-  `76.13.238.219`. O endereço do hub fica `https://hub.SEU-DOMINIO.com.br`.
-- **Sem domínio (opção B):** o hub fica em
-  `https://srv1634591.hstgr.cloud/hub`.
-
-### Passo 3: criar o projeto no gerenciador de Docker da Hostinger
+### Passo 2: criar o projeto no gerenciador de Docker da Hostinger
 
 1. Entre no hPanel da Hostinger → **VPS** → **Gerenciador Docker**.
 2. Clique em **Criar projeto** (ou "Compose").
@@ -77,58 +74,46 @@ A imagem do hub é construída pelo GitHub e fica em
 4. Copie **todo** o conteúdo do arquivo `docker-compose.yml` desta pasta e
    cole no campo do compose.
 5. No campo de **variáveis de ambiente**, cole as duas linhas abaixo, trocando
-   pelos seus valores:
+   a senha pela sua:
 
    ```
    SENHA_ADMIN=coloque-aqui-sua-senha-longa
-   URL_PUBLICA=https://hub.SEU-DOMINIO.com.br
+   URL_PUBLICA=https://srv1634591.hstgr.cloud/hub
    ```
-
-   (Na opção B, use `URL_PUBLICA=https://srv1634591.hstgr.cloud/hub`.)
 6. Clique em **Implantar** (Deploy). Depois de 1 minuto o contêiner
    `hub-agentes` deve aparecer como **running**.
 
-### Passo 4: apontar o Caddy para o hub
+### Passo 3: ensinar o Caddy a encaminhar /hub para o hub
 
-O arquivo `caddy/hub-agentes.caddy` tem o trecho pronto, com as duas opções.
+O trecho pronto está em `caddy/hub-agentes.caddy`. Ele segue o mesmo modelo
+dos blocos do LCNR1 e do NR-1: entra **dentro** do bloco
+`srv1634591.hstgr.cloud { ... }` do Caddyfile, junto deles, e só pega
+endereços que começam com `/hub`. Nenhuma rota que já existe muda.
 
-- **Opção A:** o trecho é um bloco novo, colado no fim do `Caddyfile`. Ele só
-  responde ao nome do seu domínio, então **não muda nenhuma rota que já
-  existe**.
-- **Opção B:** são 3 linhas dentro do bloco atual. Só é seguro se o site atual
-  não usar nada em `/hub`. Isso precisa ser conferido antes.
+O Caddyfile fica em `/docker/palpitelo-portal/Caddyfile`, na VPS, e só dá
+para mudá-lo pelo terminal da VPS (hPanel → VPS → **Terminal do navegador**).
+Atenção: o seu Caddy roda com `admin off`, então a mudança só vale depois de
+**reiniciar o contêiner do Caddy**. Isso deixa os sites fora do ar por poucos
+segundos.
 
-O `Caddyfile` fica em `/docker/palpitelo-portal/Caddyfile`, na VPS. Este passo
-exige o terminal da VPS (hPanel → VPS → **Terminal do navegador**). Os
-comandos são:
+Este é o passo mais delicado. Faça junto com o Claude Code: ele confere o
+Caddyfile atual, prepara o comando exato e valida o arquivo antes de
+reiniciar. Se algo der errado, a cópia de segurança volta no lugar.
 
-```
-nano /docker/palpitelo-portal/Caddyfile
-```
+### Passo 4: conferir que está no ar
 
-(cole o trecho no fim, aperte Ctrl+O, Enter, Ctrl+X para salvar e sair)
+Abra no navegador `https://srv1634591.hstgr.cloud/hub/saude`. Deve aparecer `{"ok":true}`.
 
-```
-docker exec palpitelo-portal-web caddy reload --config /etc/caddy/Caddyfile
-```
+### Passo 5: cadastrar os agentes
 
-Se preferir, peça ao Claude Code para guiar você nessa hora, olhando o
-`Caddyfile` junto antes de salvar.
-
-### Passo 5: conferir que está no ar
-
-Abra no navegador `https://SEU-ENDERECO/saude`. Deve aparecer `{"ok":true}`.
-
-### Passo 6: cadastrar os agentes
-
-1. Abra `https://SEU-ENDERECO/admin`. O navegador pede usuário e senha: no
-   usuário escreva `admin`; na senha, a `SENHA_ADMIN` do passo 3.
+1. Abra `https://srv1634591.hstgr.cloud/hub/admin`. O navegador pede usuário e senha: no
+   usuário escreva `admin`; na senha, a `SENHA_ADMIN` do passo 2.
 2. Em **Nome do agente**, escreva `Duet` e clique em **Cadastrar**.
 3. **Copie o endereço que aparece no quadro amarelo** e guarde num lugar
    seguro (um gerenciador de senhas, por exemplo). Ele não aparece de novo.
 4. Repita para `Dots`.
 
-### Passo 7: conectar e fazer a prova final
+### Passo 6: conectar e fazer a prova final
 
 Siga `docs/roteiro-conectar-duet-e-dots.md`.
 

@@ -4,7 +4,7 @@ O MCP Inspector é uma ferramenta oficial que abre no navegador e deixa você
 chamar as ferramentas do hub "na mão", sem nenhum agente no meio. Serve para
 confirmar que o hub está certo antes de conectar o Duet e o Dots.
 
-Faça isto **depois** que o hub estiver no ar (passo 5 do README) e que você
+Faça isto **depois** que o hub estiver no ar (passo 4 do README) e que você
 tiver cadastrado um agente de teste em `/admin` (por exemplo, `Teste`).
 
 ## Passo a passo
@@ -22,7 +22,7 @@ tiver cadastrado um agente de teste em `/admin` (por exemplo, `Teste`).
 3. Na coluna da esquerda:
    - **Transport Type:** escolha **Streamable HTTP**.
    - **URL:** cole o endereço do agente `Teste`
-     (`https://SEU-ENDERECO/mcp/hub_...`).
+     (`https://srv1634591.hstgr.cloud/hub/mcp/hub_...`).
 4. Clique em **Connect**. Deve aparecer **Connected** em verde.
 5. Clique na aba **Tools** e depois em **List Tools**. Devem aparecer quatro:
    `listar_canais`, `ler_mensagens`, `enviar_mensagem` e `esperar_mensagens`.
