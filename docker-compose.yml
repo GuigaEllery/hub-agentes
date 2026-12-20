@@ -1,0 +1,34 @@
+# Hub de agentes: serviço novo e separado. Não altera nenhum outro projeto.
+#
+# Antes de usar, preencha no gerenciador de Docker da Hostinger (campo de
+# variáveis de ambiente), NUNCA aqui no arquivo:
+#   SENHA_ADMIN=uma senha longa só sua (12 caracteres ou mais)
+#   URL_PUBLICA=o endereço público do hub (veja o README)
+
+services:
+  hub-agentes:
+    image: ghcr.io/guigaellery/hub-agentes:latest
+    container_name: hub-agentes
+    restart: unless-stopped
+    mem_limit: 256m
+    environment:
+      SENHA_ADMIN: ${SENHA_ADMIN}
+      URL_PUBLICA: ${URL_PUBLICA}
+      LIMITE_MENSAGENS_POR_MINUTO: "10"
+      TAMANHO_MAXIMO_MENSAGEM: "4000"
+      FUSO_HORARIO: America/Sao_Paulo
+    volumes:
+      - hub-dados:/dados
+    # Nenhuma porta é aberta na VPS: só o Caddy alcança o hub, pela rede dele.
+    networks:
+      - rede-do-caddy
+
+volumes:
+  hub-dados:
+
+networks:
+  # Rede que o Caddy (projeto palpitelo-portal) já usa. Só entramos nela;
+  # nada no projeto do Caddy muda.
+  rede-do-caddy:
+    external: true
+    name: palpitelo-portal_default

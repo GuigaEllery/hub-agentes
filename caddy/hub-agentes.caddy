@@ -1,0 +1,40 @@
+# Trecho de configuração do Caddy para o hub de agentes.
+# Use SÓ UMA das duas opções abaixo. O README explica como aplicar.
+#
+# O hub roda no contêiner "hub-agentes", na mesma rede Docker do Caddy
+# (palpitelo-portal_default), na porta interna 8000. Nenhuma porta nova é
+# aberta na VPS.
+#
+# IMPORTANTE: não ponha a diretiva "log" nestes blocos. O endereço de cada
+# agente leva um segredo no caminho e ele não deve ir para registro nenhum.
+
+# ---------------------------------------------------------------------------
+# OPÇÃO A (recomendada): um endereço só para o hub, com domínio seu.
+#
+# Este é um bloco NOVO, colado no FIM do Caddyfile, fora de qualquer outro
+# bloco. Ele só responde ao nome que está na primeira linha, então não pode
+# mudar nenhuma rota que já existe. O Caddy tira o certificado HTTPS sozinho.
+# Antes: crie no seu provedor de domínio um registro "A" de
+# hub.SEU-DOMINIO.com.br apontando para 76.13.238.219.
+#
+# No docker-compose do hub: URL_PUBLICA=https://hub.SEU-DOMINIO.com.br
+# ---------------------------------------------------------------------------
+
+hub.SEU-DOMINIO.com.br {
+	reverse_proxy hub-agentes:8000
+}
+
+# ---------------------------------------------------------------------------
+# OPÇÃO B (sem domínio): debaixo de /hub no endereço que já existe.
+#
+# Estas 3 linhas entram DENTRO do bloco que já existe para
+# srv1634591.hstgr.cloud, antes do "}" final dele. Elas só pegam endereços
+# que começam com /hub/. Isso só é seguro se o site atual não usar nada em
+# /hub: confira antes (eu não consegui ver o Caddyfile atual).
+#
+# No docker-compose do hub: URL_PUBLICA=https://srv1634591.hstgr.cloud/hub
+# ---------------------------------------------------------------------------
+#
+#	handle /hub/* {
+#		reverse_proxy hub-agentes:8000
+#	}

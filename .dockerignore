@@ -1,0 +1,8 @@
+node_modules
+test
+dados
+*.sqlite*
+.git
+.github
+docs
+*.md

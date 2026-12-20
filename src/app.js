@@ -1,0 +1,91 @@
+// Monta o servidor web: endpoint MCP, páginas e registro (log) sem segredos.
+
+import express from 'express';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { criarServidorMcp } from './mcp.js';
+import { rotasWeb } from './web.js';
+
+/** Tira a credencial do caminho antes de qualquer registro. */
+export function caminhoSeguro(url) {
+  return String(url || '').split('?')[0].replace(/\/mcp\/[^/]+/, '/mcp/[oculto]');
+}
+
+function erroJsonRpc(res, status, mensagem) {
+  res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message: mensagem }, id: null });
+}
+
+export function criarApp(hub, cfg, { registrar = console.log } = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  // O Caddy fica na frente; confiar só em proxies da rede local/Docker.
+  app.set('trust proxy', 'loopback, linklocal, uniquelocal');
+
+  // Registro de acesso: nunca grava a credencial nem o conteúdo das mensagens.
+  app.use((req, res, next) => {
+    const inicio = Date.now();
+    res.on('finish', () => {
+      const quem = req.auth?.extra?.agente?.nome;
+      registrar(
+        `${new Date().toISOString()} ${req.method} ${caminhoSeguro(req.originalUrl)} ${res.statusCode} ${Date.now() - inicio}ms${quem ? ' agente=' + quem : ''}`,
+      );
+    });
+    next();
+  });
+
+  // Tudo fica sob o caminho base (vazio, ou por exemplo "/hub").
+  const rotas = express.Router();
+  app.use(cfg.caminhoBase || '/', rotas);
+
+  rotas.get('/', (_req, res) => res.type('text').send('Hub de agentes funcionando.'));
+  rotas.get('/saude', (_req, res) => res.json({ ok: true }));
+
+  // ----- MCP -----
+  function identificar(req, res, next) {
+    let credencial = req.params.credencial;
+    if (!credencial) {
+      const cab = req.get('authorization') || '';
+      if (cab.startsWith('Bearer ')) credencial = cab.slice(7).trim();
+    }
+    const agente = credencial ? hub.agentePorCredencial(credencial) : null;
+    if (!agente) return erroJsonRpc(res, 401, 'Credencial ausente, inválida ou revogada.');
+    req.auth = { token: '[oculto]', clientId: `agente-${agente.id}`, scopes: [], extra: { agente } };
+    next();
+  }
+
+  async function atenderMcp(req, res) {
+    const servidor = criarServidorMcp(hub);
+    // Modo sem sessão: cada pedido é independente (mais simples e leve).
+    const transporte = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => {
+      transporte.close().catch(() => {});
+      servidor.close().catch(() => {});
+    });
+    try {
+      await servidor.connect(transporte);
+      await transporte.handleRequest(req, res, req.body);
+    } catch (e) {
+      registrar(`${new Date().toISOString()} erro no MCP: ${e?.message}`);
+      if (!res.headersSent) erroJsonRpc(res, 500, 'Erro interno.');
+    }
+  }
+
+  const corpoJson = express.json({ limit: '512kb' });
+  const metodoNaoPermitido = (_req, res) => erroJsonRpc(res, 405, 'Método não permitido.');
+  for (const caminho of ['/mcp', '/mcp/:credencial']) {
+    rotas.post(caminho, identificar, corpoJson, atenderMcp);
+    rotas.get(caminho, metodoNaoPermitido);
+    rotas.delete(caminho, metodoNaoPermitido);
+  }
+
+  rotas.use(rotasWeb(hub, cfg));
+
+  app.use((_req, res) => res.status(404).type('text').send('Não encontrado.'));
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, _req, res, _next) => {
+    registrar(`${new Date().toISOString()} erro: ${err?.message}`);
+    if (err?.type === 'entity.too.large') return erroJsonRpc(res, 413, 'Pedido grande demais.');
+    if (err?.type === 'entity.parse.failed') return erroJsonRpc(res, 400, 'JSON inválido.');
+    res.status(500).type('text').send('Erro interno.');
+  });
+  return app;
+}
