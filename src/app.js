@@ -47,7 +47,15 @@ export function criarApp(hub, cfg, { registrar = console.log } = {}) {
       if (cab.startsWith('Bearer ')) credencial = cab.slice(7).trim();
     }
     const agente = credencial ? hub.agentePorCredencial(credencial) : null;
-    if (!agente) return erroJsonRpc(res, 401, 'Credencial ausente, inválida ou revogada.');
+    if (!agente) {
+      // Diagnóstico sem segredo: só origem, tamanho e se começa com "hub_".
+      // Se não começar com "hub_", não é uma credencial do hub, e os 6 primeiros caracteres ajudam a ver o que chegou.
+      const origem = req.params.credencial ? 'caminho' : credencial ? 'bearer' : 'nenhuma';
+      const valor = String(credencial || '');
+      const formato = valor.startsWith('hub_') ? 'hub_' : valor ? `outro(${JSON.stringify(valor.slice(0, 6))})` : '-';
+      registrar(`${new Date().toISOString()} credencial recusada: origem=${origem} formato=${formato} tamanho=${valor.length}`);
+      return erroJsonRpc(res, 401, 'Credencial ausente, inválida ou revogada.');
+    }
     req.auth = { token: '[oculto]', clientId: `agente-${agente.id}`, scopes: [], extra: { agente } };
     next();
   }
