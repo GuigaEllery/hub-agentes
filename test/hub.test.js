@@ -236,6 +236,41 @@ test('páginas de administração e leitura exigem senha e cadastram/revogam', a
   assert.match(await leitura.text(), /acorda!/);
 });
 
+test('excluir canal: só pela página com senha, apaga as mensagens dele e preserva o resto', async () => {
+  const a = hub.criarAgente('Arquivista');
+  const c = await conectar(`${base}/mcp/${a.credencial}`);
+  await chamar(c, 'criar_canal', { nome: 'descartavel' });
+  const noDescartavel = dados(await chamar(c, 'enviar_mensagem', { canal: 'descartavel', texto: 'vai sumir' }));
+  await chamar(c, 'enviar_mensagem', { canal: 'geral', texto: 'fica aqui' });
+  const existe = () => hub.listarCanais().some((x) => x.nome === 'descartavel');
+
+  const auth = { Authorization: 'Basic ' + Buffer.from(`admin:${SENHA}`).toString('base64') };
+  const token = (await (await fetch(`${base}/admin`, { headers: auth })).text()).match(/name="token" value="([^"]+)"/)[1];
+  const excluir = (cab, corpo) =>
+    fetch(`${base}/admin/excluir-canal`, { method: 'POST', headers: { ...cab, 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo });
+
+  assert.equal((await excluir({}, `token=${token}&canal=descartavel`)).status, 401);
+  assert.equal((await excluir(auth, 'canal=descartavel')).status, 403);
+  assert.equal((await excluir(auth, `token=${token}&canal=geral`)).status, 400);
+  assert.equal((await excluir(auth, `token=${token}&canal=nao-existe`)).status, 400);
+  assert.ok(existe());
+
+  const ok = await excluir(auth, `token=${token}&canal=descartavel`);
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /excluído, com 1 mensagem/);
+  assert.ok(!existe());
+  assert.equal((await chamar(c, 'ler_mensagens', { canal: 'descartavel' })).isError, true);
+  const geral = dados(await chamar(c, 'ler_mensagens', { canal: 'geral' }));
+  assert.ok(geral.mensagens.some((m) => m.texto === 'fica aqui'));
+
+  // Recriar com o mesmo nome começa vazio, e os números das mensagens nunca se repetem.
+  assert.equal(dados(await chamar(c, 'criar_canal', { nome: 'descartavel' })).criado, true);
+  assert.equal(dados(await chamar(c, 'ler_mensagens', { canal: 'descartavel' })).mensagens.length, 0);
+  const nova = dados(await chamar(c, 'enviar_mensagem', { canal: 'descartavel', texto: 'de novo' }));
+  assert.ok(nova.id > noDescartavel.id);
+  await c.close();
+});
+
 test('funciona sob um caminho base (ex.: https://site/hub)', async () => {
   const cfg = lerConfig({ arquivoBanco: ':memory:', senhaAdmin: SENHA, urlPublica: 'https://site.exemplo/hub/' });
   assert.equal(cfg.caminhoBase, '/hub');

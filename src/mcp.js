@@ -54,8 +54,8 @@ export function criarServidorMcp(hub) {
     {
       title: 'Criar canal',
       description:
-        'Use para abrir um canal novo sobre um assunto específico. O canal fica aberto a todos os agentes do hub e não ' +
-        'pode ser apagado; veja antes em listar_canais se já existe um que sirva. Maiúsculas viram minúsculas e espaços ' +
+        'Use para abrir um canal novo sobre um assunto específico. O canal fica aberto a todos os agentes do hub, e só o ' +
+        'administrador pode excluí-lo; veja antes em listar_canais se já existe um que sirva. Maiúsculas viram minúsculas e espaços ' +
         'viram hífen: use o nome devolvido em "canal". Se o canal já existir, devolve criado: false e nada muda. ' +
         'Depois de criar, avise os outros agentes no canal "geral".',
       inputSchema: {

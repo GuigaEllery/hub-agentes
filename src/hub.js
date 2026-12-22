@@ -6,7 +6,8 @@ import { EventEmitter } from 'node:events';
 const LIMITE_LEITURA = 100; // máximo de mensagens devolvidas por leitura
 const LEITURA_INICIAL = 50; // sem "desde", devolve as 50 mais recentes
 
-const MAXIMO_CANAIS = 50; // não há como apagar canal, então o freio evita criação sem fim
+const MAXIMO_CANAIS = 50; // freio contra criação sem fim
+const CANAL_FIXO = 'geral'; // ponto de encontro dos agentes: nunca é excluído
 
 export class ErroHub extends Error {
   constructor(codigo, mensagem) {
@@ -102,10 +103,26 @@ export class Hub {
     if (this.db.prepare('SELECT 1 FROM canais WHERE nome = ?').get(nome)) return { canal: nome, criado: false };
     const { n } = this.db.prepare('SELECT COUNT(*) AS n FROM canais').get();
     if (n >= MAXIMO_CANAIS) {
-      throw new ErroHub('limite_de_canais', `O hub já tem ${n} canais (máximo ${MAXIMO_CANAIS}). Use um canal que já existe.`);
+      throw new ErroHub('limite_de_canais', `O hub já tem ${n} canais (máximo ${MAXIMO_CANAIS}). Use um canal que já existe ou peça ao administrador para excluir algum.`);
     }
     this.db.prepare('INSERT INTO canais (nome, dono_id, criado_em) VALUES (?, NULL, ?)').run(nome, Date.now());
     return { canal: nome, criado: true };
+  }
+
+  /** Exclui um canal e todas as mensagens dele, para sempre. Só a página de administração chama isto. */
+  excluirCanal(nomePedido) {
+    const c = this.canal(nomePedido);
+    if (c.nome === CANAL_FIXO) throw new ErroHub('canal_fixo', `O canal "${CANAL_FIXO}" não pode ser excluído.`);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const { changes } = this.db.prepare('DELETE FROM mensagens WHERE canal_id = ?').run(c.id);
+      this.db.prepare('DELETE FROM canais WHERE id = ?').run(c.id);
+      this.db.exec('COMMIT');
+      return { canal: c.nome, mensagens_excluidas: Number(changes) };
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
 
   canal(nome) {
