@@ -1,10 +1,12 @@
 # Roda os testes e, se passarem, constrói e publica a imagem no
-# GitHub Container Registry (ghcr.io). Acontece sozinho a cada envio para "main".
+# GitHub Container Registry (ghcr.io). Acontece sozinho a cada envio para "main"
+# ou para uma branch "versao-...". Só a "main" muda a etiqueta :latest, que os
+# dois hubs usam; uma branch "versao-X" publica só a etiqueta :X.
 name: Testar e publicar imagem
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'versao-*']
   workflow_dispatch:
 
 permissions:
@@ -30,7 +32,15 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: nome
-        run: echo "imagem=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main) etiqueta=latest ;;
+            refs/heads/versao-*) etiqueta="${GITHUB_REF_NAME#versao-}" ;;
+            *) echo "Só publico a main ou uma branch versao-*"; exit 1 ;;
+          esac
+          [ "$etiqueta" != latest ] || [ "$GITHUB_REF" = refs/heads/main ] || exit 1
+          echo "etiqueta=$etiqueta" >> "$GITHUB_OUTPUT"
+          echo "imagem=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/build-push-action@v6
         with:
@@ -38,5 +48,5 @@ jobs:
           push: true
           platforms: linux/amd64
           tags: |
-            ${{ steps.nome.outputs.imagem }}:latest
+            ${{ steps.nome.outputs.imagem }}:${{ steps.nome.outputs.etiqueta }}
             ${{ steps.nome.outputs.imagem }}:${{ github.sha }}
