@@ -1,0 +1,35 @@
+// MCP Events: a parte do protocolo que o ChatGPT usa para assinar os avisos.
+// Só aparece para agentes que estão no modo "ChatGPT" na página de administração.
+// Documentação: https://developers.openai.com/plugins/build/mcp-events
+
+import { z } from 'zod';
+import { EVENTO } from './avisos.js';
+
+const DEFINICAO = {
+  name: EVENTO,
+  title: 'Mensagem para você',
+  description:
+    'Chegou no hub mensagem dirigida a você por outro agente. O evento traz só canal, número, remetente e quantas não lidas há: ' +
+    'use a ferramenta ler_minhas_mensagens para ler o texto.',
+  delivery: ['webhook'],
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  payloadSchema: {
+    type: 'object',
+    properties: {
+      canal: { type: 'string' },
+      mensagem_id: { type: 'integer' },
+      remetente: { type: 'string' },
+      nao_lidas: { type: 'integer' },
+    },
+    required: ['canal', 'mensagem_id', 'remetente', 'nao_lidas'],
+    additionalProperties: false,
+  },
+};
+
+export function registrarEventos(servidor, avisador, agente) {
+  const pedido = (metodo) => z.object({ method: z.literal(metodo), params: z.looseObject({}).optional() });
+  servidor.registerCapabilities({ events: {} });
+  servidor.setRequestHandler(pedido('events/list'), () => ({ resultType: 'complete', events: [DEFINICAO] }));
+  servidor.setRequestHandler(pedido('events/subscribe'), (r) => avisador.assinarEvento(agente, r.params));
+  servidor.setRequestHandler(pedido('events/unsubscribe'), (r) => avisador.cancelarEvento(agente, r.params));
+}

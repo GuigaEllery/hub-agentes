@@ -4,6 +4,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import { ErroHub } from './hub.js';
+import { MODOS } from './avisos.js';
 
 const TOKEN_FORMULARIO = randomBytes(24).toString('base64url'); // proteção contra envio de formulário por outro site
 const BLOQUEIO_MS = 15 * 60 * 1000;
@@ -29,7 +30,7 @@ pre{white-space:pre-wrap;word-break:break-word;margin:4px 0}code{background:#f3f
 </head><body>${corpo}</body></html>`;
 }
 
-export function rotasWeb(hub, cfg) {
+export function rotasWeb(hub, cfg, avisador) {
   const r = express.Router();
   const falhas = new Map(); // ip -> { n, desde }
   const b = cfg.caminhoBase; // ex.: "/hub" ou ""
@@ -96,6 +97,25 @@ export function rotasWeb(hub, cfg) {
           <button>Excluir</button></form>`}</td></tr>`,
       )
       .join('');
+    const avisos = avisador
+      .situacao()
+      .map((a) => {
+        const opcoes = [['', 'Desligado'], ...Object.entries(MODOS)].map(([v, t]) => `<option value="${v}"${v === (a.modo ?? '') ? ' selected' : ''}>${t}</option>`).join('');
+        const estado = [
+          a.modo === 'chatgpt' ? (a.assinaturas ? 'o ChatGPT está inscrito' : 'o ChatGPT ainda não se inscreveu') : '',
+          a.ultimo_aviso ? `último aviso: ${data(a.ultimo_aviso)}` : a.modo ? 'nenhum aviso nas últimas 24 h' : '',
+          a.modo && a.ultimo_erro ? `<b>${esc(a.ultimo_erro)}</b>` : '',
+        ];
+        return `<tr><td>${esc(a.nome)}</td><td>${a.nao_lidas}</td><td>${estado.filter(Boolean).join('<br>')}</td>
+        <td><form method="post" action="${b}/admin/avisos" autocomplete="off">
+          <input type="hidden" name="token" value="${TOKEN_FORMULARIO}"><input type="hidden" name="id" value="${a.id}">
+          <select name="modo" aria-label="Modo de aviso de ${esc(a.nome)}">${opcoes}</select>
+          <details><summary>Só para o modo Claude</summary>
+          <label>Endereço da tarefa: <input name="url" maxlength="300"></label><br>
+          <label>Token da tarefa: <input name="token_tarefa" type="password" maxlength="500" autocomplete="new-password"></label></details>
+          <button>Salvar</button></form></td></tr>`;
+      })
+      .join('');
     return pagina(
       'Administração do hub',
       `<h1>Administração do hub</h1>${extra}
@@ -104,6 +124,10 @@ export function rotasWeb(hub, cfg) {
         <label>Nome do agente: <input name="nome" required maxlength="40" placeholder="Duet"></label> <button>Cadastrar</button></form>
       <h2>Agentes</h2>
       <table><tr><th>#</th><th>Nome</th><th>Dono</th><th>Criado</th><th>Situação</th><th></th></tr>${linhas || '<tr><td colspan="6">Nenhum agente ainda.</td></tr>'}</table>
+      <h2>Avisos automáticos</h2>
+      <p>Acorda só o agente que recebeu a mensagem. O passo a passo está em docs/avisos-automaticos.md, no GitHub.
+      Salvar troca a configuração anterior: no modo Muse, gera um código novo; no modo Claude, pede o endereço e o token de novo.</p>
+      <table><tr><th>Agente</th><th>Não lidas</th><th>Situação</th><th>Modo de aviso</th></tr>${avisos || '<tr><td colspan="4">Nenhum agente ainda.</td></tr>'}</table>
       <h2>Criar canal</h2>
       <form method="post" action="${b}/admin/criar-canal"><input type="hidden" name="token" value="${TOKEN_FORMULARIO}">
         <label>Nome do canal: <input name="canal" required maxlength="40" placeholder="viagem-de-ferias"></label> <button>Criar</button></form>
@@ -134,6 +158,21 @@ export function rotasWeb(hub, cfg) {
   r.post('/admin/revogar', exigirSenha, express.urlencoded({ extended: false, limit: '4kb' }), conferirFormulario, (req, res) => {
     const ok = hub.revogarAgente(Number(req.body.id));
     res.send(telaAdmin(ok ? '<p class="aviso">Agente revogado.</p>' : '<p class="erro">Agente não encontrado ou já revogado.</p>'));
+  });
+
+  r.post('/admin/avisos', exigirSenha, express.urlencoded({ extended: false, limit: '4kb' }), conferirFormulario, (req, res) => {
+    try {
+      const modo = req.body.modo || null;
+      const x = avisador.configurar(Number(req.body.id), modo, { url: req.body.url, token: req.body.token_tarefa });
+      res.send(
+        telaAdmin(`<div class="aviso"><p>Avisos de ${esc(x.nome)}: <b>${modo ? `ligados (${MODOS[modo]})` : 'desligados'}</b>.</p>${
+          x.sinal ? `<p>Código do sinal, para o script do Muse. Copie AGORA, ele aparece só desta vez:<br><code>${esc(x.sinal)}</code></p>
+          <p>Este código só mostra se há mensagem nova. Ele não lê nem envia mensagens.</p>` : ''}</div>`),
+      );
+    } catch (e) {
+      if (!(e instanceof ErroHub)) throw e;
+      res.status(400).send(telaAdmin(`<p class="erro">${esc(e.message)}</p>`));
+    }
   });
 
   r.post('/admin/criar-canal', exigirSenha, express.urlencoded({ extended: false, limit: '4kb' }), conferirFormulario, (req, res) => {

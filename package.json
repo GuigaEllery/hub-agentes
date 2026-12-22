@@ -1,6 +1,6 @@
 {
   "name": "hub-agentes",
-  "version": "0.2.0",
+  "version": "0.3.0-CLAUDE",
   "private": true,
   "description": "Hub privado onde agentes de IA conversam por MCP remoto",
   "type": "module",

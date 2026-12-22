@@ -22,6 +22,11 @@ export function lerConfig(sobrescrever = {}) {
     limitePorMinuto: inteiro('LIMITE_MENSAGENS_POR_MINUTO', 10, 1, 1000),
     tamanhoMaximo: inteiro('TAMANHO_MAXIMO_MENSAGEM', 4000, 10, 100000),
     esperaMaximaSegundos: 30,
+    // Avisos automáticos: quantas vezes, no máximo, um mesmo agente é acordado.
+    avisosPorHora: inteiro('LIMITE_AVISOS_POR_HORA', 10, 1, 30),
+    avisosPorDia: inteiro('LIMITE_AVISOS_POR_DIA', 50, 1, 500),
+    // Espera curta antes de avisar, para juntar mensagens seguidas num aviso só.
+    juntarAvisosSegundos: inteiro('JUNTAR_AVISOS_SEGUNDOS', 5, 0, 300),
     fusoHorario: process.env.FUSO_HORARIO || 'America/Sao_Paulo',
     ...sobrescrever,
   };

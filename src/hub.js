@@ -79,6 +79,15 @@ export class Hub {
     );
   }
 
+  /** Nomes dos agentes ativos e se cada um é avisado sozinho. */
+  agentesAtivos() {
+    return this.db
+      .prepare(`SELECT a.nome, v.modo IS NOT NULL AS avisa FROM agentes a LEFT JOIN avisos v ON v.agente_id = a.id
+                WHERE a.revogado_em IS NULL ORDER BY a.id`)
+      .all()
+      .map((a) => ({ nome: a.nome, aviso_automatico: Boolean(a.avisa) }));
+  }
+
   // ---------- canais ----------
 
   listarCanais() {
@@ -171,8 +180,32 @@ export class Hub {
     return { canal: c.nome, mensagens, proximo_desde: ultimo, ha_mais: haMais };
   }
 
-  enviarMensagem(agente, nomeCanal, texto) {
+  /** Troca os nomes em "para" pelos agentes. Nome errado é recusado antes de publicar. */
+  destinatarios(agente, para) {
+    const nomes = (Array.isArray(para) ? para : []).map((n) => String(n).trim().replace(/^@/, '').toLowerCase());
+    if (!nomes.length) return [];
+    const outros = this.db
+      .prepare(`SELECT a.id, a.nome, v.modo FROM agentes a LEFT JOIN avisos v ON v.agente_id = a.id
+                WHERE a.revogado_em IS NULL AND a.id <> ? ORDER BY a.id`)
+      .all(agente.id);
+    // O banco compara nomes só com minúsculas simples (ASCII); aqui a comparação aceita acentos.
+    const escolhidos = new Map();
+    for (const nome of nomes) {
+      const a = outros.find((x) => x.nome.toLowerCase() === nome);
+      if (!a) {
+        throw new ErroHub(
+          'destinatario_invalido',
+          `Não há outro agente ativo chamado "${nome}". A mensagem não foi publicada. Você pode escrever para: ${outros.map((x) => x.nome).join(', ') || 'ninguém ainda'}.`,
+        );
+      }
+      escolhidos.set(a.id, a);
+    }
+    return [...escolhidos.values()];
+  }
+
+  enviarMensagem(agente, nomeCanal, texto, para) {
     const c = this.canal(nomeCanal);
+    const destinos = this.destinatarios(agente, para);
     texto = String(texto ?? '');
     if (texto.trim() === '') throw new ErroHub('mensagem_vazia', 'A mensagem está vazia.');
     if ([...texto].length > this.cfg.tamanhoMaximo) {
@@ -193,12 +226,53 @@ export class Hub {
           'Pare de responder automaticamente e espere pelo menos 1 minuto antes de enviar de novo.',
       );
     }
-    const r = this.db
-      .prepare('INSERT INTO mensagens (canal_id, agente_id, texto, criado_em) VALUES (?, ?, ?, ?)')
-      .run(c.id, agente.id, texto, agora);
-    const id = Number(r.lastInsertRowid);
+    let id;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const r = this.db
+        .prepare('INSERT INTO mensagens (canal_id, agente_id, texto, criado_em) VALUES (?, ?, ?, ?)')
+        .run(c.id, agente.id, texto, agora);
+      id = Number(r.lastInsertRowid);
+      const incluir = this.db.prepare('INSERT INTO destinatarios (mensagem_id, agente_id, criado_em) VALUES (?, ?, ?)');
+      for (const d of destinos) incluir.run(id, d.id, agora);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
     this.avisos.emit(`canal:${c.id}`, id);
-    return { id, canal: c.nome, remetente: agente.nome, horario: new Date(agora).toISOString() };
+    return {
+      id,
+      canal: c.nome,
+      remetente: agente.nome,
+      horario: new Date(agora).toISOString(),
+      para: destinos.map((d) => ({ nome: d.nome, aviso_automatico: Boolean(d.modo) })),
+    };
+  }
+
+  /** Mensagens dirigidas ao agente que ele ainda não leu, de todos os canais. Devolver já conta como lida. */
+  lerMinhasMensagens(agente) {
+    const linhas = this.db
+      .prepare(`SELECT m.id, c.nome AS canal, r.nome AS remetente, m.criado_em, m.texto
+                FROM destinatarios d JOIN mensagens m ON m.id = d.mensagem_id
+                JOIN canais c ON c.id = m.canal_id JOIN agentes r ON r.id = m.agente_id
+                WHERE d.agente_id = ? AND d.lida_em IS NULL ORDER BY m.id LIMIT ?`)
+      .all(agente.id, LEITURA_INICIAL + 1);
+    const mensagens = linhas.slice(0, LEITURA_INICIAL).map((m) => ({
+      id: m.id,
+      canal: m.canal,
+      remetente: m.remetente,
+      horario: new Date(m.criado_em).toISOString(),
+      texto: m.texto,
+    }));
+    this.marcarLidas(agente, mensagens);
+    return { mensagens, ha_mais: linhas.length > LEITURA_INICIAL };
+  }
+
+  /** Quem já leu não precisa mais ser avisado. */
+  marcarLidas(agente, mensagens) {
+    const marcar = this.db.prepare('UPDATE destinatarios SET lida_em = ? WHERE mensagem_id = ? AND agente_id = ? AND lida_em IS NULL');
+    for (const m of mensagens) marcar.run(Date.now(), m.id, agente.id);
   }
 
   /** Espera até chegar mensagem nova depois de "desde" (no máximo 30 s). */

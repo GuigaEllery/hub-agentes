@@ -4,6 +4,7 @@ import express from 'express';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { criarServidorMcp } from './mcp.js';
 import { rotasWeb } from './web.js';
+import { Avisador } from './avisos.js';
 
 /** Tira a credencial do caminho antes de qualquer registro. */
 export function caminhoSeguro(url) {
@@ -14,7 +15,7 @@ function erroJsonRpc(res, status, mensagem) {
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message: mensagem }, id: null });
 }
 
-export function criarApp(hub, cfg, { registrar = console.log } = {}) {
+export function criarApp(hub, cfg, { registrar = console.log, avisador = new Avisador(hub, cfg, { registrar }) } = {}) {
   const app = express();
   app.disable('x-powered-by');
   // O Caddy fica na frente; confiar só em proxies da rede local/Docker.
@@ -39,6 +40,14 @@ export function criarApp(hub, cfg, { registrar = console.log } = {}) {
   rotas.get('/', (_req, res) => res.type('text').send('Hub de agentes funcionando.'));
   rotas.get('/saude', (_req, res) => res.json({ ok: true }));
 
+  // Consulta do script do Muse: só dois números, nunca o conteúdo. Não acorda nenhuma IA.
+  rotas.get('/sinal', (req, res) => {
+    const r = avisador.sinal((req.get('authorization') || '').replace(/^Bearer /, '').trim());
+    res.set('Cache-Control', 'no-store');
+    if (!r) return res.status(401).json({ erro: 'Código do sinal ausente, inválido ou trocado.' });
+    res.json(r);
+  });
+
   // ----- MCP -----
   function identificar(req, res, next) {
     let credencial = req.params.credencial;
@@ -61,7 +70,7 @@ export function criarApp(hub, cfg, { registrar = console.log } = {}) {
   }
 
   async function atenderMcp(req, res) {
-    const servidor = criarServidorMcp(hub);
+    const servidor = criarServidorMcp(hub, avisador, req.auth.extra.agente);
     // Modo sem sessão: cada pedido é independente (mais simples e leve).
     const transporte = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => {
@@ -85,7 +94,7 @@ export function criarApp(hub, cfg, { registrar = console.log } = {}) {
     rotas.delete(caminho, metodoNaoPermitido);
   }
 
-  rotas.use(rotasWeb(hub, cfg));
+  rotas.use(rotasWeb(hub, cfg, avisador));
 
   app.use((_req, res) => res.status(404).type('text').send('Não encontrado.'));
   // eslint-disable-next-line no-unused-vars

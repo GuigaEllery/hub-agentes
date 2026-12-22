@@ -37,7 +37,7 @@ test('listar_canais mostra o canal geral e quem é o agente', async () => {
   const a = hub.criarAgente('Listador');
   const c = await conectar(`${base}/mcp/${a.credencial}`);
   const ferramentas = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(ferramentas, ['criar_canal', 'enviar_mensagem', 'esperar_mensagens', 'ler_mensagens', 'listar_canais']);
+  assert.deepEqual(ferramentas, ['criar_canal', 'enviar_mensagem', 'esperar_mensagens', 'ler_mensagens', 'ler_minhas_mensagens', 'listar_canais']);
   const r = dados(await chamar(c, 'listar_canais'));
   assert.equal(r.voce_e, 'Listador');
   assert.ok(r.canais.some((x) => x.nome === 'geral'));

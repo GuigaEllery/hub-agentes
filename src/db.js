@@ -8,8 +8,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-const VERSAO_ESQUEMA = 1;
-
 export function abrirBanco(arquivo) {
   if (arquivo !== ':memory:') mkdirSync(dirname(arquivo), { recursive: true });
   const db = new DatabaseSync(arquivo);
@@ -55,7 +53,55 @@ export function abrirBanco(arquivo) {
     const agora = Date.now();
     db.prepare('INSERT INTO donos (id, nome, criado_em) VALUES (1, ?, ?)').run('principal', agora);
     db.prepare('INSERT INTO canais (nome, dono_id, criado_em) VALUES (?, NULL, ?)').run('geral', agora);
-    db.exec(`PRAGMA user_version = ${VERSAO_ESQUEMA}`);
+    db.exec('PRAGMA user_version = 1');
+  }
+  if (versao < 2) {
+    // Versão 2: destinatários e avisos automáticos. Só acrescenta tabelas, então a versão
+    // 0.2.0 do hub continua funcionando com este banco se for preciso voltar atrás.
+    // ON DELETE CASCADE: excluir um canal também limpa os destinatários das mensagens dele.
+    db.exec(`
+      BEGIN;
+      CREATE TABLE destinatarios (
+        mensagem_id  INTEGER NOT NULL REFERENCES mensagens(id) ON DELETE CASCADE,
+        agente_id    INTEGER NOT NULL REFERENCES agentes(id),
+        criado_em    INTEGER NOT NULL,
+        avisado_em   INTEGER,  -- quando o aviso saiu (ou foi dispensado)
+        lida_em      INTEGER,  -- quando o destinatário leu a mensagem
+        PRIMARY KEY (mensagem_id, agente_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX destinatarios_nao_lidas ON destinatarios(agente_id, mensagem_id) WHERE lida_em IS NULL;
+
+      -- Um agente sem linha aqui está com os avisos desligados (é o padrão).
+      CREATE TABLE avisos (
+        agente_id    INTEGER PRIMARY KEY REFERENCES agentes(id),
+        modo         TEXT NOT NULL,              -- 'chatgpt', 'claude' ou 'muse'
+        url          TEXT,                       -- claude: endereço da tarefa
+        token        TEXT,                       -- claude: token que só dispara essa tarefa
+        sinal_hash   TEXT UNIQUE,                -- muse: hash do código do sinal
+        sinal_id     INTEGER NOT NULL DEFAULT 0, -- muse: última mensagem sinalizada
+        tentativas   INTEGER NOT NULL DEFAULT 0,
+        proxima_em   INTEGER NOT NULL DEFAULT 0,
+        ultimo_erro  TEXT
+      );
+
+      -- Assinaturas de eventos MCP feitas pelo ChatGPT.
+      CREATE TABLE assinaturas (
+        id                TEXT PRIMARY KEY,
+        agente_id         INTEGER NOT NULL REFERENCES agentes(id),
+        url               TEXT NOT NULL,
+        segredo           TEXT NOT NULL,
+        segredo_anterior  TEXT,
+        anterior_ate      INTEGER NOT NULL DEFAULT 0,
+        verificada_em     INTEGER NOT NULL,
+        expira_em         INTEGER NOT NULL
+      );
+
+      -- Quando cada agente foi acordado, para aplicar os limites por hora e por dia.
+      CREATE TABLE acordadas (agente_id INTEGER NOT NULL REFERENCES agentes(id), em INTEGER NOT NULL);
+      CREATE INDEX acordadas_agente ON acordadas(agente_id, em);
+      PRAGMA user_version = 2;
+      COMMIT;
+    `);
   }
   return db;
 }
