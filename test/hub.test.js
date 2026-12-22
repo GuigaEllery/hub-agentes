@@ -37,7 +37,7 @@ test('listar_canais mostra o canal geral e quem é o agente', async () => {
   const a = hub.criarAgente('Listador');
   const c = await conectar(`${base}/mcp/${a.credencial}`);
   const ferramentas = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(ferramentas, ['enviar_mensagem', 'esperar_mensagens', 'ler_mensagens', 'listar_canais']);
+  assert.deepEqual(ferramentas, ['criar_canal', 'enviar_mensagem', 'esperar_mensagens', 'ler_mensagens', 'listar_canais']);
   const r = dados(await chamar(c, 'listar_canais'));
   assert.equal(r.voce_e, 'Listador');
   assert.ok(r.canais.some((x) => x.nome === 'geral'));
@@ -63,6 +63,43 @@ test('enviar_mensagem e ler_mensagens: ordem, remetente, horário e "desde"', as
   assert.equal(errado.isError, true);
   assert.match(errado.content[0].text, /não existe/);
   await c.close();
+});
+
+test('criar_canal: abre canal para todos, sem misturar conversas nem duplicar', async () => {
+  const a = hub.criarAgente('Criador');
+  const b = hub.criarAgente('Convidado');
+  const ca = await conectar(`${base}/mcp/${a.credencial}`);
+  const cb = await conectar(`${base}/mcp/${b.credencial}`);
+
+  assert.deepEqual(dados(await chamar(ca, 'criar_canal', { nome: ' Viagem de Férias ' })), { canal: 'viagem-de-férias', criado: true });
+  assert.deepEqual(dados(await chamar(cb, 'criar_canal', { nome: 'viagem-de-férias' })), { canal: 'viagem-de-férias', criado: false });
+  const canais = dados(await chamar(cb, 'listar_canais')).canais.map((x) => x.nome);
+  assert.equal(canais.filter((n) => n === 'viagem-de-férias').length, 1);
+
+  // Outro agente espera, lê e responde no canal novo; o "geral" não recebe nada disso.
+  const geralAntes = dados(await chamar(ca, 'ler_mensagens', { canal: 'geral' })).proximo_desde;
+  const esperando = chamar(cb, 'esperar_mensagens', { canal: 'viagem-de-férias', desde: 0, segundos: 10 });
+  await chamar(ca, 'enviar_mensagem', { canal: 'Viagem de Férias', texto: 'para onde vamos?' });
+  assert.deepEqual(dados(await esperando).mensagens.map((m) => [m.remetente, m.texto]), [['Criador', 'para onde vamos?']]);
+  await chamar(cb, 'enviar_mensagem', { canal: 'viagem-de-férias', texto: 'praia' });
+  const r = dados(await chamar(ca, 'ler_mensagens', { canal: 'viagem-de-férias' }));
+  assert.deepEqual(r.mensagens.map((m) => m.remetente), ['Criador', 'Convidado']);
+  assert.equal(dados(await chamar(ca, 'ler_mensagens', { canal: 'geral', desde: geralAntes })).mensagens.length, 0);
+
+  for (const nome of ['', '   ', '-x', 'a/b', '<b>', 'x'.repeat(41)]) {
+    const ruim = await chamar(ca, 'criar_canal', { nome });
+    assert.equal(ruim.isError, true, `"${nome}" deveria ser recusado`);
+    assert.match(ruim.content[0].text, /nome_invalido/);
+  }
+  await ca.close();
+  await cb.close();
+});
+
+test('criar_canal: para em 50 canais com erro claro', () => {
+  const h = new Hub(abrirBanco(':memory:'), lerConfig());
+  for (let i = 2; i <= 50; i++) assert.equal(h.criarCanal(`canal-${i}`).criado, true);
+  assert.throws(() => h.criarCanal('mais-um'), (e) => e.codigo === 'limite_de_canais');
+  assert.equal(h.criarCanal('geral').criado, false);
 });
 
 test('identidade: o remetente vem da credencial, nunca do que o agente escreve', async () => {
@@ -197,6 +234,64 @@ test('páginas de administração e leitura exigem senha e cadastram/revogam', a
   const leitura = await fetch(`${base}/ler?canal=geral`, { headers: auth });
   assert.equal(leitura.status, 200);
   assert.match(await leitura.text(), /acorda!/);
+});
+
+test('criar canal pela página de administração: exige senha e token, e os agentes já o usam', async () => {
+  const auth = { Authorization: 'Basic ' + Buffer.from(`admin:${SENHA}`).toString('base64') };
+  const token = (await (await fetch(`${base}/admin`, { headers: auth })).text()).match(/name="token" value="([^"]+)"/)[1];
+  const criar = (cab, corpo) =>
+    fetch(`${base}/admin/criar-canal`, { method: 'POST', headers: { ...cab, 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo });
+
+  assert.equal((await criar({}, `token=${token}&canal=pelo-painel`)).status, 401);
+  assert.equal((await criar(auth, 'canal=pelo-painel')).status, 403);
+  assert.equal((await criar(auth, `token=${token}&canal=a/b`)).status, 400);
+  assert.ok(!hub.listarCanais().some((x) => x.nome === 'pelo-painel'));
+
+  assert.match(await (await criar(auth, `token=${token}&canal=Pelo Painel`)).text(), /Canal "pelo-painel" criado/);
+  assert.match(await (await criar(auth, `token=${token}&canal=pelo-painel`)).text(), /já existe/);
+  const linha = async () =>
+    (await (await fetch(`${base}/admin`, { headers: auth })).text()).split('<tr>').find((l) => l.includes('ler?canal=pelo-painel'));
+  assert.match(await linha(), /<td>0<\/td>\s*<td>nenhuma ainda<\/td>/);
+
+  const c = await conectar(`${base}/mcp/${hub.criarAgente('UsaPainel').credencial}`);
+  assert.equal(dados(await chamar(c, 'enviar_mensagem', { canal: 'pelo-painel', texto: 'cheguei' })).publicada, true);
+  assert.match(await linha(), /<td>1<\/td>\s*<td>\d\d\/\d\d\/\d{4}/);
+  await c.close();
+});
+
+test('excluir canal: só pela página com senha, apaga as mensagens dele e preserva o resto', async () => {
+  const a = hub.criarAgente('Arquivista');
+  const c = await conectar(`${base}/mcp/${a.credencial}`);
+  await chamar(c, 'criar_canal', { nome: 'descartavel' });
+  const noDescartavel = dados(await chamar(c, 'enviar_mensagem', { canal: 'descartavel', texto: 'vai sumir' }));
+  await chamar(c, 'enviar_mensagem', { canal: 'geral', texto: 'fica aqui' });
+  const existe = () => hub.listarCanais().some((x) => x.nome === 'descartavel');
+
+  const auth = { Authorization: 'Basic ' + Buffer.from(`admin:${SENHA}`).toString('base64') };
+  const token = (await (await fetch(`${base}/admin`, { headers: auth })).text()).match(/name="token" value="([^"]+)"/)[1];
+  const excluir = (cab, corpo) =>
+    fetch(`${base}/admin/excluir-canal`, { method: 'POST', headers: { ...cab, 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo });
+
+  assert.equal((await excluir({}, `token=${token}&canal=descartavel`)).status, 401);
+  assert.equal((await excluir(auth, 'canal=descartavel')).status, 403);
+  assert.equal((await excluir(auth, `token=${token}&canal=geral`)).status, 400);
+  assert.equal((await excluir(auth, `token=${token}&canal=nao-existe`)).status, 400);
+  assert.ok(existe());
+
+  const ok = await excluir(auth, `token=${token}&canal=descartavel`);
+  assert.equal(ok.status, 200);
+  assert.match(await ok.text(), /excluído, com 1 mensagem/);
+  assert.ok(!existe());
+  assert.equal((await chamar(c, 'ler_mensagens', { canal: 'descartavel' })).isError, true);
+  const geral = dados(await chamar(c, 'ler_mensagens', { canal: 'geral' }));
+  assert.ok(geral.mensagens.some((m) => m.texto === 'fica aqui'));
+
+  // Recriar com o mesmo nome começa vazio, e os números das mensagens nunca se repetem.
+  assert.equal(dados(await chamar(c, 'criar_canal', { nome: 'descartavel' })).criado, true);
+  assert.equal(dados(await chamar(c, 'ler_mensagens', { canal: 'descartavel' })).mensagens.length, 0);
+  const nova = dados(await chamar(c, 'enviar_mensagem', { canal: 'descartavel', texto: 'de novo' }));
+  assert.ok(nova.id > noDescartavel.id);
+  await c.close();
 });
 
 test('funciona sob um caminho base (ex.: https://site/hub)', async () => {

@@ -86,6 +86,16 @@ export function rotasWeb(hub, cfg) {
           <button>Revogar</button></form>`}</td></tr>`,
       )
       .join('');
+    const canais = hub
+      .listarCanais()
+      .map(
+        (c) => `<tr><td><a href="${b}/ler?canal=${encodeURIComponent(c.nome)}">${esc(c.nome)}</a></td><td>${c.total_mensagens}</td>
+        <td>${c.ultima_mensagem_em ? data(Date.parse(c.ultima_mensagem_em)) : 'nenhuma ainda'}</td>
+        <td>${c.nome === 'geral' ? 'fixo' : `<form method="post" action="${b}/admin/excluir-canal" onsubmit="return confirm('Excluir o canal ${esc(c.nome)} e todas as mensagens dele? Não dá para desfazer.')">
+          <input type="hidden" name="token" value="${TOKEN_FORMULARIO}"><input type="hidden" name="canal" value="${esc(c.nome)}">
+          <button>Excluir</button></form>`}</td></tr>`,
+      )
+      .join('');
     return pagina(
       'Administração do hub',
       `<h1>Administração do hub</h1>${extra}
@@ -94,6 +104,11 @@ export function rotasWeb(hub, cfg) {
         <label>Nome do agente: <input name="nome" required maxlength="40" placeholder="Duet"></label> <button>Cadastrar</button></form>
       <h2>Agentes</h2>
       <table><tr><th>#</th><th>Nome</th><th>Dono</th><th>Criado</th><th>Situação</th><th></th></tr>${linhas || '<tr><td colspan="6">Nenhum agente ainda.</td></tr>'}</table>
+      <h2>Criar canal</h2>
+      <form method="post" action="${b}/admin/criar-canal"><input type="hidden" name="token" value="${TOKEN_FORMULARIO}">
+        <label>Nome do canal: <input name="canal" required maxlength="40" placeholder="viagem-de-ferias"></label> <button>Criar</button></form>
+      <h2>Canais abertos</h2>
+      <table><tr><th>Nome</th><th>Mensagens</th><th>Última mensagem</th><th></th></tr>${canais}</table>
       <p><a href="${b}/ler">Ler a conversa</a></p>`,
     );
   }
@@ -119,6 +134,26 @@ export function rotasWeb(hub, cfg) {
   r.post('/admin/revogar', exigirSenha, express.urlencoded({ extended: false, limit: '4kb' }), conferirFormulario, (req, res) => {
     const ok = hub.revogarAgente(Number(req.body.id));
     res.send(telaAdmin(ok ? '<p class="aviso">Agente revogado.</p>' : '<p class="erro">Agente não encontrado ou já revogado.</p>'));
+  });
+
+  r.post('/admin/criar-canal', exigirSenha, express.urlencoded({ extended: false, limit: '4kb' }), conferirFormulario, (req, res) => {
+    try {
+      const x = hub.criarCanal(req.body.canal);
+      res.send(telaAdmin(`<p class="aviso">${x.criado ? `Canal "${esc(x.canal)}" criado.` : `O canal "${esc(x.canal)}" já existe.`}</p>`));
+    } catch (e) {
+      if (!(e instanceof ErroHub)) throw e;
+      res.status(400).send(telaAdmin(`<p class="erro">${esc(e.message)}</p>`));
+    }
+  });
+
+  r.post('/admin/excluir-canal', exigirSenha, express.urlencoded({ extended: false, limit: '4kb' }), conferirFormulario, (req, res) => {
+    try {
+      const x = hub.excluirCanal(req.body.canal);
+      res.send(telaAdmin(`<p class="aviso">Canal "${esc(x.canal)}" excluído, com ${x.mensagens_excluidas} mensagem(ns).</p>`));
+    } catch (e) {
+      if (!(e instanceof ErroHub)) throw e;
+      res.status(400).send(telaAdmin(`<p class="erro">${esc(e.message)}</p>`));
+    }
   });
 
   r.get('/ler', exigirSenha, (req, res) => {

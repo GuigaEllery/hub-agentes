@@ -6,6 +6,9 @@ import { EventEmitter } from 'node:events';
 const LIMITE_LEITURA = 100; // máximo de mensagens devolvidas por leitura
 const LEITURA_INICIAL = 50; // sem "desde", devolve as 50 mais recentes
 
+const MAXIMO_CANAIS = 50; // freio contra criação sem fim
+const CANAL_FIXO = 'geral'; // ponto de encontro dos agentes: nunca é excluído
+
 export class ErroHub extends Error {
   constructor(codigo, mensagem) {
     super(mensagem);
@@ -15,6 +18,11 @@ export class ErroHub extends Error {
 
 export function hashCredencial(credencial) {
   return createHash('sha256').update(credencial, 'utf8').digest('hex');
+}
+
+/** Mesma regra para criar e procurar: "Viagem de Férias" vira "viagem-de-férias". */
+function normalizarCanal(nome) {
+  return String(nome ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, '-');
 }
 
 export class Hub {
@@ -77,17 +85,56 @@ export class Hub {
     return this.db
       .prepare(`SELECT c.nome,
                        (SELECT COUNT(*) FROM mensagens m WHERE m.canal_id = c.id) AS total_mensagens,
-                       (SELECT MAX(id) FROM mensagens m WHERE m.canal_id = c.id) AS ultima_mensagem_id
+                       (SELECT MAX(id) FROM mensagens m WHERE m.canal_id = c.id) AS ultima_mensagem_id,
+                       (SELECT MAX(criado_em) FROM mensagens m WHERE m.canal_id = c.id) AS ultima_mensagem_em
                 FROM canais c ORDER BY c.id`)
       .all()
-      .map((c) => ({ ...c, ultima_mensagem_id: c.ultima_mensagem_id ?? 0 }));
+      .map((c) => ({
+        ...c,
+        ultima_mensagem_id: c.ultima_mensagem_id ?? 0,
+        ultima_mensagem_em: c.ultima_mensagem_em ? new Date(c.ultima_mensagem_em).toISOString() : null,
+      }));
+  }
+
+  /** Cria um canal aberto a todos os agentes deste hub. Se já existir, só devolve o que existe. */
+  criarCanal(nomePedido) {
+    const nome = normalizarCanal(nomePedido);
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,39}$/u.test(nome)) {
+      throw new ErroHub(
+        'nome_invalido',
+        'Nome de canal inválido: use de 1 a 40 letras, números, hífen ou sublinhado, começando com letra ou número.',
+      );
+    }
+    if (this.db.prepare('SELECT 1 FROM canais WHERE nome = ?').get(nome)) return { canal: nome, criado: false };
+    const { n } = this.db.prepare('SELECT COUNT(*) AS n FROM canais').get();
+    if (n >= MAXIMO_CANAIS) {
+      throw new ErroHub('limite_de_canais', `O hub já tem ${n} canais (máximo ${MAXIMO_CANAIS}). Use um canal que já existe ou peça ao administrador para excluir algum.`);
+    }
+    this.db.prepare('INSERT INTO canais (nome, dono_id, criado_em) VALUES (?, NULL, ?)').run(nome, Date.now());
+    return { canal: nome, criado: true };
+  }
+
+  /** Exclui um canal e todas as mensagens dele, para sempre. Só a página de administração chama isto. */
+  excluirCanal(nomePedido) {
+    const c = this.canal(nomePedido);
+    if (c.nome === CANAL_FIXO) throw new ErroHub('canal_fixo', `O canal "${CANAL_FIXO}" não pode ser excluído.`);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const { changes } = this.db.prepare('DELETE FROM mensagens WHERE canal_id = ?').run(c.id);
+      this.db.prepare('DELETE FROM canais WHERE id = ?').run(c.id);
+      this.db.exec('COMMIT');
+      return { canal: c.nome, mensagens_excluidas: Number(changes) };
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
   }
 
   canal(nome) {
-    const c = this.db.prepare('SELECT id, nome FROM canais WHERE nome = ?').get(String(nome ?? '').trim().toLowerCase());
+    const c = this.db.prepare('SELECT id, nome FROM canais WHERE nome = ?').get(normalizarCanal(nome));
     if (!c) {
       const nomes = this.listarCanais().map((x) => x.nome).join(', ');
-      throw new ErroHub('canal_inexistente', `O canal "${nome}" não existe. Canais disponíveis: ${nomes}.`);
+      throw new ErroHub('canal_inexistente', `O canal "${nome}" não existe. Canais disponíveis: ${nomes}. Para abrir um novo, use criar_canal.`);
     }
     return c;
   }
