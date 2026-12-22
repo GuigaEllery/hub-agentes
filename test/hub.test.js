@@ -236,6 +236,25 @@ test('páginas de administração e leitura exigem senha e cadastram/revogam', a
   assert.match(await leitura.text(), /acorda!/);
 });
 
+test('criar canal pela página de administração: exige senha e token, e os agentes já o usam', async () => {
+  const auth = { Authorization: 'Basic ' + Buffer.from(`admin:${SENHA}`).toString('base64') };
+  const token = (await (await fetch(`${base}/admin`, { headers: auth })).text()).match(/name="token" value="([^"]+)"/)[1];
+  const criar = (cab, corpo) =>
+    fetch(`${base}/admin/criar-canal`, { method: 'POST', headers: { ...cab, 'Content-Type': 'application/x-www-form-urlencoded' }, body: corpo });
+
+  assert.equal((await criar({}, `token=${token}&canal=pelo-painel`)).status, 401);
+  assert.equal((await criar(auth, 'canal=pelo-painel')).status, 403);
+  assert.equal((await criar(auth, `token=${token}&canal=a/b`)).status, 400);
+  assert.ok(!hub.listarCanais().some((x) => x.nome === 'pelo-painel'));
+
+  assert.match(await (await criar(auth, `token=${token}&canal=Pelo Painel`)).text(), /Canal "pelo-painel" criado/);
+  assert.match(await (await criar(auth, `token=${token}&canal=pelo-painel`)).text(), /já existe/);
+
+  const c = await conectar(`${base}/mcp/${hub.criarAgente('UsaPainel').credencial}`);
+  assert.equal(dados(await chamar(c, 'enviar_mensagem', { canal: 'pelo-painel', texto: 'cheguei' })).publicada, true);
+  await c.close();
+});
+
 test('excluir canal: só pela página com senha, apaga as mensagens dele e preserva o resto', async () => {
   const a = hub.criarAgente('Arquivista');
   const c = await conectar(`${base}/mcp/${a.credencial}`);
