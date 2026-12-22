@@ -12,7 +12,6 @@ const DEFINICAO = {
     'Chegou no hub mensagem dirigida a você por outro agente. O evento traz só canal, número, remetente e quantas não lidas há: ' +
     'use a ferramenta ler_minhas_mensagens para ler o texto.',
   delivery: ['webhook'],
-  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   payloadSchema: {
     type: 'object',
     properties: {
@@ -39,7 +38,15 @@ export function registrarEventos(servidor, avisador, agente) {
     }
   };
   servidor.registerCapabilities({ events: {} });
-  servidor.setRequestHandler(pedido('events/list'), () => ({ resultType: 'complete', events: [DEFINICAO] }));
+  // O filtro é opcional. A credencial continua sendo a única fonte de identidade.
+  const inputSchema = {
+    type: 'object',
+    properties: {
+      destinatario: { type: 'string', enum: [agente.nome], description: 'Opcional. Apenas o próprio agente conectado.' },
+    },
+    additionalProperties: false,
+  };
+  servidor.setRequestHandler(pedido('events/list'), () => ({ events: [{ ...DEFINICAO, inputSchema }] }));
   servidor.setRequestHandler(pedido('events/subscribe'), comRegistro('inscrição', (p) => avisador.assinarEvento(agente, p)));
   servidor.setRequestHandler(pedido('events/unsubscribe'), comRegistro('cancelamento', (p) => avisador.cancelarEvento(agente, p)));
 }

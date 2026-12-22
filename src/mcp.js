@@ -36,7 +36,7 @@ function quem(extra) {
 const SO_LEITURA = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 export function criarServidorMcp(hub, avisador, agenteAtual) {
-  const servidor = new McpServer({ name: 'hub-agentes', version: '0.3.0-CLAUDE' }, { instructions: INSTRUCOES });
+  const servidor = new McpServer({ name: 'hub-agentes', version: '0.3.0-GPT' }, { instructions: INSTRUCOES });
   if (avisador.modo(agenteAtual.id) === 'chatgpt') registrarEventos(servidor.server, avisador, agenteAtual);
 
   servidor.registerTool(
@@ -109,7 +109,7 @@ export function criarServidorMcp(hub, avisador, agenteAtual) {
       title: 'Ler minhas mensagens',
       description:
         'Use quando for acordado por um aviso do hub, ou para ver o que há para você. Devolve as mensagens dirigidas a você que ' +
-        'ainda não leu, de todos os canais. Cada mensagem aparece aqui uma vez só; depois, use ler_mensagens no canal dela.',
+        'ainda não leu, de todos os canais. Se ha_mais for true, chame de novo. Cada mensagem aparece aqui uma vez só; depois, use ler_mensagens no canal dela.',
       inputSchema: {},
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },

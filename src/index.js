@@ -18,7 +18,7 @@ if (!cfg.senhaAdmin || cfg.senhaAdmin.length < 12) {
 }
 
 const servidor = app.listen(cfg.porta, '0.0.0.0', () => {
-  console.log(`Hub de agentes no ar na porta ${cfg.porta}. Endereço público: ${cfg.urlPublica}`);
+  console.log(`Hub de agentes no ar na porta ${cfg.porta}.`);
 });
 // A espera longa dura até 30 s; dá folga para o tempo de resposta.
 servidor.requestTimeout = 60_000;

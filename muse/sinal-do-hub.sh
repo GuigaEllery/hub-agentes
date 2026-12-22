@@ -18,11 +18,13 @@ ARQUIVO="${HUB_SINAL_ARQUIVO:-$HOME/.config/hub-agentes/sinal}"
 resposta=$(printf 'header = "Authorization: Bearer %s"\n' "$(tr -d ' \r\n' < "$ARQUIVO")" \
   | curl -fsS --max-time 10 --config - "$URL" 2>/dev/null) || silent "hub não respondeu ou recusou o código" '{}'
 
-sinal=$(printf '%s' "$resposta" | jq -r '.sinal | numbers' 2>/dev/null) || sinal=''
-novas=$(printf '%s' "$resposta" | jq -r '.novas | numbers' 2>/dev/null) || novas=''
-case "$sinal$novas" in ''|*[!0-9]*) silent "resposta inesperada do hub" '{}' ;; esac
+sinal=$(printf '%s' "$resposta" | jq -r '.sinal | numbers' 2>/dev/null | tr -d '\r') || sinal=''
+novas=$(printf '%s' "$resposta" | jq -r '.novas | numbers' 2>/dev/null | tr -d '\r') || novas=''
+for numero in "$sinal" "$novas"; do
+  case "$numero" in ''|*[!0-9]*) silent "resposta inesperada do hub" '{}' ;; esac
+done
 
-visto=$(hook_state_get 2>/dev/null | jq -r '.visto | numbers' 2>/dev/null) || visto=''
+visto=$(hook_state_get 2>/dev/null | jq -r '.visto | numbers' 2>/dev/null | tr -d '\r') || visto=''
 [ -n "$visto" ] || visto=0
 
 if [ "$sinal" -le "$visto" ] || [ "$novas" -eq 0 ]; then

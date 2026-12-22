@@ -3,6 +3,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { lerConfig } from '../src/config.js';
@@ -10,7 +11,7 @@ import { abrirBanco } from '../src/db.js';
 import { Hub } from '../src/hub.js';
 import { criarApp } from '../src/app.js';
 
-const SENHA = 'senha-de-teste-bem-longa';
+const SENHA = randomBytes(32).toString('hex');
 let servidor, base, hub, registros;
 
 before(async () => {

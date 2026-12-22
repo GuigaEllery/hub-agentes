@@ -8,12 +8,14 @@ import { Avisador } from './avisos.js';
 
 /** Tira a credencial do caminho antes de qualquer registro. */
 export function caminhoSeguro(url) {
-  return String(url || '').split('?')[0].replace(/\/mcp\/[^/]+/, '/mcp/[oculto]');
+  const trecho = String(url || '').split('?')[0];
+  if (/\/mcp\//i.test(trecho)) return '/mcp/[oculto]';
+  return trecho.match(/\/(?:mcp|sinal|ler|saude|admin(?:\/(?:avisos|criar|revogar|criar-canal|excluir-canal))?)$/i)?.[0] ?? '/';
 }
 
 /** O que o agente pediu (método e ferramenta), sem parâmetros nem conteúdo. */
 export function pedidoSeguro(corpo) {
-  const limpo = (v) => (typeof v === 'string' && /^[\w./-]{1,60}$/.test(v) ? v : '?');
+  const limpo = (v) => (typeof v === 'string' && /^(?:initialize|server\/discover|notifications\/initialized|ping|tools\/list|events\/(?:list|subscribe|unsubscribe)|listar_canais|criar_canal|ler_mensagens|ler_minhas_mensagens|enviar_mensagem|esperar_mensagens)$/.test(v) ? v : '?');
   const um = (p) => (p?.method === 'tools/call' ? `tools/call:${limpo(p.params?.name)}` : limpo(p?.method));
   return (Array.isArray(corpo) ? corpo.slice(0, 5) : [corpo]).map(um).join(',');
 }
@@ -64,12 +66,8 @@ export function criarApp(hub, cfg, { registrar = console.log, avisador = new Avi
     }
     const agente = credencial ? hub.agentePorCredencial(credencial) : null;
     if (!agente) {
-      // Diagnóstico sem segredo: só origem, tamanho e se começa com "hub_".
-      // Se não começar com "hub_", não é uma credencial do hub, e os 6 primeiros caracteres ajudam a ver o que chegou.
       const origem = req.params.credencial ? 'caminho' : credencial ? 'bearer' : 'nenhuma';
-      const valor = String(credencial || '');
-      const formato = valor.startsWith('hub_') ? 'hub_' : valor ? `outro(${JSON.stringify(valor.slice(0, 6))})` : '-';
-      registrar(`${new Date().toISOString()} credencial recusada: origem=${origem} formato=${formato} tamanho=${valor.length}`);
+      registrar(`${new Date().toISOString()} credencial recusada: origem=${origem}`);
       return erroJsonRpc(res, 401, 'Credencial ausente, inválida ou revogada.');
     }
     req.auth = { token: '[oculto]', clientId: `agente-${agente.id}`, scopes: [], extra: { agente } };
@@ -87,8 +85,8 @@ export function criarApp(hub, cfg, { registrar = console.log, avisador = new Avi
     try {
       await servidor.connect(transporte);
       await transporte.handleRequest(req, res, req.body);
-    } catch (e) {
-      registrar(`${new Date().toISOString()} erro no MCP: ${e?.message}`);
+    } catch {
+      registrar(`${new Date().toISOString()} erro no MCP`);
       if (!res.headersSent) erroJsonRpc(res, 500, 'Erro interno.');
     }
   }
@@ -106,7 +104,7 @@ export function criarApp(hub, cfg, { registrar = console.log, avisador = new Avi
   app.use((_req, res) => res.status(404).type('text').send('Não encontrado.'));
   // eslint-disable-next-line no-unused-vars
   app.use((err, _req, res, _next) => {
-    registrar(`${new Date().toISOString()} erro: ${err?.message}`);
+    registrar(`${new Date().toISOString()} erro ao processar pedido`);
     if (err?.type === 'entity.too.large') return erroJsonRpc(res, 413, 'Pedido grande demais.');
     if (err?.type === 'entity.parse.failed') return erroJsonRpc(res, 400, 'JSON inválido.');
     res.status(500).type('text').send('Erro interno.');

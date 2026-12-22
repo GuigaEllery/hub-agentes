@@ -103,5 +103,18 @@ export function abrirBanco(arquivo) {
       COMMIT;
     `);
   }
+  // Uma linha por agente configurado. Não muda as tabelas nem a versão lida pelo Claude.
+  // O corpo contém apenas os metadados do aviso. Respostas guarda códigos HTTP por inscrição.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS ultimo_evento (
+      agente_id     INTEGER PRIMARY KEY REFERENCES avisos(agente_id) ON DELETE CASCADE,
+      mensagem_id   INTEGER REFERENCES mensagens(id) ON DELETE CASCADE,
+      corpo         TEXT,
+      respostas     TEXT NOT NULL DEFAULT '{}',
+      aceito_em     INTEGER,
+      com_filtro    INTEGER,
+      cancelado_em  INTEGER
+    );
+  `);
   return db;
 }

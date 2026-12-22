@@ -102,8 +102,12 @@ export function rotasWeb(hub, cfg, avisador) {
       .map((a) => {
         const opcoes = [['', 'Desligado'], ...Object.entries(MODOS)].map(([v, t]) => `<option value="${v}"${v === (a.modo ?? '') ? ' selected' : ''}>${t}</option>`).join('');
         const estado = [
-          a.modo === 'chatgpt' ? (a.assinaturas ? 'o ChatGPT está inscrito' : 'o ChatGPT ainda não se inscreveu') : '',
-          a.ultimo_aviso ? `último aviso: ${data(a.ultimo_aviso)}` : a.modo ? 'nenhum aviso nas últimas 24 h' : '',
+          a.modo === 'chatgpt' ? (a.assinaturas ? `o ChatGPT está inscrito (${a.assinaturas})` : 'sem inscrição ativa do ChatGPT') : '',
+          a.modo === 'chatgpt' && a.com_filtro != null ? `última inscrição ou renovação ${a.com_filtro ? 'com' : 'sem'} filtro` : '',
+          a.modo === 'chatgpt' && a.mensagem_id ? `Mensagem #${a.mensagem_id} · ${a.aceito_em ? 'aviso aceito em ' + data(a.aceito_em) : 'sem confirmação de recebimento'}` : '',
+          a.modo === 'chatgpt' && a.mensagem_id ? (a.lida_em ? 'leitura registrada em ' + data(a.lida_em) : '<b>sem leitura registrada</b>') : '',
+          a.modo === 'chatgpt' && a.cancelado_em ? `último cancelamento em ${data(a.cancelado_em)}` : '',
+          a.modo && a.modo !== 'chatgpt' ? (a.ultimo_aviso ? `último aviso: ${data(a.ultimo_aviso)}` : 'nenhum aviso nas últimas 24 h') : '',
           a.modo && a.ultimo_erro ? `<b>${esc(a.ultimo_erro)}</b>` : '',
         ];
         return `<tr><td>${esc(a.nome)}</td><td>${a.nao_lidas}</td><td>${estado.filter(Boolean).join('<br>')}</td>
