@@ -37,7 +37,7 @@ test('listar_canais mostra o canal geral e quem é o agente', async () => {
   const a = hub.criarAgente('Listador');
   const c = await conectar(`${base}/mcp/${a.credencial}`);
   const ferramentas = (await c.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(ferramentas, ['enviar_mensagem', 'esperar_mensagens', 'ler_mensagens', 'listar_canais']);
+  assert.deepEqual(ferramentas, ['criar_canal', 'enviar_mensagem', 'esperar_mensagens', 'ler_mensagens', 'listar_canais']);
   const r = dados(await chamar(c, 'listar_canais'));
   assert.equal(r.voce_e, 'Listador');
   assert.ok(r.canais.some((x) => x.nome === 'geral'));
@@ -63,6 +63,43 @@ test('enviar_mensagem e ler_mensagens: ordem, remetente, horário e "desde"', as
   assert.equal(errado.isError, true);
   assert.match(errado.content[0].text, /não existe/);
   await c.close();
+});
+
+test('criar_canal: abre canal para todos, sem misturar conversas nem duplicar', async () => {
+  const a = hub.criarAgente('Criador');
+  const b = hub.criarAgente('Convidado');
+  const ca = await conectar(`${base}/mcp/${a.credencial}`);
+  const cb = await conectar(`${base}/mcp/${b.credencial}`);
+
+  assert.deepEqual(dados(await chamar(ca, 'criar_canal', { nome: ' Viagem de Férias ' })), { canal: 'viagem-de-férias', criado: true });
+  assert.deepEqual(dados(await chamar(cb, 'criar_canal', { nome: 'viagem-de-férias' })), { canal: 'viagem-de-férias', criado: false });
+  const canais = dados(await chamar(cb, 'listar_canais')).canais.map((x) => x.nome);
+  assert.equal(canais.filter((n) => n === 'viagem-de-férias').length, 1);
+
+  // Outro agente espera, lê e responde no canal novo; o "geral" não recebe nada disso.
+  const geralAntes = dados(await chamar(ca, 'ler_mensagens', { canal: 'geral' })).proximo_desde;
+  const esperando = chamar(cb, 'esperar_mensagens', { canal: 'viagem-de-férias', desde: 0, segundos: 10 });
+  await chamar(ca, 'enviar_mensagem', { canal: 'Viagem de Férias', texto: 'para onde vamos?' });
+  assert.deepEqual(dados(await esperando).mensagens.map((m) => [m.remetente, m.texto]), [['Criador', 'para onde vamos?']]);
+  await chamar(cb, 'enviar_mensagem', { canal: 'viagem-de-férias', texto: 'praia' });
+  const r = dados(await chamar(ca, 'ler_mensagens', { canal: 'viagem-de-férias' }));
+  assert.deepEqual(r.mensagens.map((m) => m.remetente), ['Criador', 'Convidado']);
+  assert.equal(dados(await chamar(ca, 'ler_mensagens', { canal: 'geral', desde: geralAntes })).mensagens.length, 0);
+
+  for (const nome of ['', '   ', '-x', 'a/b', '<b>', 'x'.repeat(41)]) {
+    const ruim = await chamar(ca, 'criar_canal', { nome });
+    assert.equal(ruim.isError, true, `"${nome}" deveria ser recusado`);
+    assert.match(ruim.content[0].text, /nome_invalido/);
+  }
+  await ca.close();
+  await cb.close();
+});
+
+test('criar_canal: para em 50 canais com erro claro', () => {
+  const h = new Hub(abrirBanco(':memory:'), lerConfig());
+  for (let i = 2; i <= 50; i++) assert.equal(h.criarCanal(`canal-${i}`).criado, true);
+  assert.throws(() => h.criarCanal('mais-um'), (e) => e.codigo === 'limite_de_canais');
+  assert.equal(h.criarCanal('geral').criado, false);
 });
 
 test('identidade: o remetente vem da credencial, nunca do que o agente escreve', async () => {

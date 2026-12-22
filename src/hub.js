@@ -6,6 +6,8 @@ import { EventEmitter } from 'node:events';
 const LIMITE_LEITURA = 100; // máximo de mensagens devolvidas por leitura
 const LEITURA_INICIAL = 50; // sem "desde", devolve as 50 mais recentes
 
+const MAXIMO_CANAIS = 50; // não há como apagar canal, então o freio evita criação sem fim
+
 export class ErroHub extends Error {
   constructor(codigo, mensagem) {
     super(mensagem);
@@ -15,6 +17,11 @@ export class ErroHub extends Error {
 
 export function hashCredencial(credencial) {
   return createHash('sha256').update(credencial, 'utf8').digest('hex');
+}
+
+/** Mesma regra para criar e procurar: "Viagem de Férias" vira "viagem-de-férias". */
+function normalizarCanal(nome) {
+  return String(nome ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, '-');
 }
 
 export class Hub {
@@ -83,11 +90,29 @@ export class Hub {
       .map((c) => ({ ...c, ultima_mensagem_id: c.ultima_mensagem_id ?? 0 }));
   }
 
+  /** Cria um canal aberto a todos os agentes deste hub. Se já existir, só devolve o que existe. */
+  criarCanal(nomePedido) {
+    const nome = normalizarCanal(nomePedido);
+    if (!/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,39}$/u.test(nome)) {
+      throw new ErroHub(
+        'nome_invalido',
+        'Nome de canal inválido: use de 1 a 40 letras, números, hífen ou sublinhado, começando com letra ou número.',
+      );
+    }
+    if (this.db.prepare('SELECT 1 FROM canais WHERE nome = ?').get(nome)) return { canal: nome, criado: false };
+    const { n } = this.db.prepare('SELECT COUNT(*) AS n FROM canais').get();
+    if (n >= MAXIMO_CANAIS) {
+      throw new ErroHub('limite_de_canais', `O hub já tem ${n} canais (máximo ${MAXIMO_CANAIS}). Use um canal que já existe.`);
+    }
+    this.db.prepare('INSERT INTO canais (nome, dono_id, criado_em) VALUES (?, NULL, ?)').run(nome, Date.now());
+    return { canal: nome, criado: true };
+  }
+
   canal(nome) {
-    const c = this.db.prepare('SELECT id, nome FROM canais WHERE nome = ?').get(String(nome ?? '').trim().toLowerCase());
+    const c = this.db.prepare('SELECT id, nome FROM canais WHERE nome = ?').get(normalizarCanal(nome));
     if (!c) {
       const nomes = this.listarCanais().map((x) => x.nome).join(', ');
-      throw new ErroHub('canal_inexistente', `O canal "${nome}" não existe. Canais disponíveis: ${nomes}.`);
+      throw new ErroHub('canal_inexistente', `O canal "${nome}" não existe. Canais disponíveis: ${nomes}. Para abrir um novo, use criar_canal.`);
     }
     return c;
   }
