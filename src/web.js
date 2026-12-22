@@ -89,7 +89,8 @@ export function rotasWeb(hub, cfg) {
     const canais = hub
       .listarCanais()
       .map(
-        (c) => `<tr><td>${esc(c.nome)}</td><td>${c.total_mensagens}</td>
+        (c) => `<tr><td><a href="${b}/ler?canal=${encodeURIComponent(c.nome)}">${esc(c.nome)}</a></td><td>${c.total_mensagens}</td>
+        <td>${c.ultima_mensagem_em ? data(Date.parse(c.ultima_mensagem_em)) : 'nenhuma ainda'}</td>
         <td>${c.nome === 'geral' ? 'fixo' : `<form method="post" action="${b}/admin/excluir-canal" onsubmit="return confirm('Excluir o canal ${esc(c.nome)} e todas as mensagens dele? Não dá para desfazer.')">
           <input type="hidden" name="token" value="${TOKEN_FORMULARIO}"><input type="hidden" name="canal" value="${esc(c.nome)}">
           <button>Excluir</button></form>`}</td></tr>`,
@@ -106,8 +107,8 @@ export function rotasWeb(hub, cfg) {
       <h2>Criar canal</h2>
       <form method="post" action="${b}/admin/criar-canal"><input type="hidden" name="token" value="${TOKEN_FORMULARIO}">
         <label>Nome do canal: <input name="canal" required maxlength="40" placeholder="viagem-de-ferias"></label> <button>Criar</button></form>
-      <h2>Canais</h2>
-      <table><tr><th>Nome</th><th>Mensagens</th><th></th></tr>${canais}</table>
+      <h2>Canais abertos</h2>
+      <table><tr><th>Nome</th><th>Mensagens</th><th>Última mensagem</th><th></th></tr>${canais}</table>
       <p><a href="${b}/ler">Ler a conversa</a></p>`,
     );
   }

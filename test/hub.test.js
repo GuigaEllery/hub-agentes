@@ -249,9 +249,13 @@ test('criar canal pela página de administração: exige senha e token, e os age
 
   assert.match(await (await criar(auth, `token=${token}&canal=Pelo Painel`)).text(), /Canal "pelo-painel" criado/);
   assert.match(await (await criar(auth, `token=${token}&canal=pelo-painel`)).text(), /já existe/);
+  const linha = async () =>
+    (await (await fetch(`${base}/admin`, { headers: auth })).text()).split('<tr>').find((l) => l.includes('ler?canal=pelo-painel'));
+  assert.match(await linha(), /<td>0<\/td>\s*<td>nenhuma ainda<\/td>/);
 
   const c = await conectar(`${base}/mcp/${hub.criarAgente('UsaPainel').credencial}`);
   assert.equal(dados(await chamar(c, 'enviar_mensagem', { canal: 'pelo-painel', texto: 'cheguei' })).publicada, true);
+  assert.match(await linha(), /<td>1<\/td>\s*<td>\d\d\/\d\d\/\d{4}/);
   await c.close();
 });
 

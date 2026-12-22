@@ -85,10 +85,15 @@ export class Hub {
     return this.db
       .prepare(`SELECT c.nome,
                        (SELECT COUNT(*) FROM mensagens m WHERE m.canal_id = c.id) AS total_mensagens,
-                       (SELECT MAX(id) FROM mensagens m WHERE m.canal_id = c.id) AS ultima_mensagem_id
+                       (SELECT MAX(id) FROM mensagens m WHERE m.canal_id = c.id) AS ultima_mensagem_id,
+                       (SELECT MAX(criado_em) FROM mensagens m WHERE m.canal_id = c.id) AS ultima_mensagem_em
                 FROM canais c ORDER BY c.id`)
       .all()
-      .map((c) => ({ ...c, ultima_mensagem_id: c.ultima_mensagem_id ?? 0 }));
+      .map((c) => ({
+        ...c,
+        ultima_mensagem_id: c.ultima_mensagem_id ?? 0,
+        ultima_mensagem_em: c.ultima_mensagem_em ? new Date(c.ultima_mensagem_em).toISOString() : null,
+      }));
   }
 
   /** Cria um canal aberto a todos os agentes deste hub. Se já existir, só devolve o que existe. */
