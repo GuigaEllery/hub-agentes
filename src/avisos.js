@@ -186,13 +186,14 @@ export class Avisador {
       .run(id, agente.id, url, segredo, trocou ? atual.segredo : (atual?.segredo_anterior ?? null), trocou ? agora + 600_000 : (atual?.anterior_ate ?? 0), verificada, agora + ttl);
     // Assinatura nova ou renovada: tenta logo o que estiver esperando.
     this.db.prepare('UPDATE avisos SET proxima_em = 0, tentativas = 0, ultimo_erro = NULL WHERE agente_id = ?').run(agente.id);
-    this.registrar(`${agente.nome} assinou os avisos`);
+    this.registrar(`${agente.nome} ${atual ? 'renovou a inscrição' : 'assinou os avisos'}, vale ${Math.round(ttl / 60_000)} min`);
     return { resultType: 'complete', id, refreshBefore: new Date(agora + ttl).toISOString(), cursor: null, truncated: false };
   }
 
   cancelarEvento(agente, p) {
     const url = this.conferirPedido(p);
-    this.db.prepare('DELETE FROM assinaturas WHERE id = ?').run(this.idDaAssinatura(agente.id, url));
+    const { changes } = this.db.prepare('DELETE FROM assinaturas WHERE id = ?').run(this.idDaAssinatura(agente.id, url));
+    this.registrar(`${agente.nome} cancelou a inscrição${changes ? '' : ' (não havia nenhuma)'}`);
     return { resultType: 'complete' };
   }
 
@@ -286,7 +287,7 @@ export class Avisador {
       this.db.prepare('UPDATE destinatarios SET avisado_em = ? WHERE agente_id = ? AND avisado_em IS NULL AND mensagem_id <= ?').run(Date.now(), v.agente_id, v.ultima);
       this.db.prepare('UPDATE avisos SET sinal_id = ?, tentativas = 0, proxima_em = 0, ultimo_erro = NULL WHERE agente_id = ?').run(v.ultima, v.agente_id);
       this.db.prepare('INSERT INTO acordadas (agente_id, em) VALUES (?, ?)').run(v.agente_id, Date.now());
-      this.registrar(`${v.nome} avisado (${v.modo}), mensagem ${v.ultima}`);
+      this.registrar(`${v.nome} avisado (${v.modo}), mensagem ${v.ultima}${r.detalhe ? ', ' + r.detalhe : ''}`);
       return;
     }
     if (r.semAssinatura) return this.adiar(v, Date.now() + 60_000, 'esperando o ChatGPT assinar os avisos');
@@ -323,7 +324,7 @@ export class Avisador {
     );
     // 410 e 413 querem dizer "não tente de novo".
     const falha = respostas.find((r) => r.erro || !((r.status >= 200 && r.status < 300) || r.status === 410 || r.status === 413));
-    if (!falha) return { ok: true };
+    if (!falha) return { ok: true, detalhe: `resposta ${respostas.map((r) => r.status).join(', ')}` };
     return { erro: falha.erro ?? `resposta ${falha.status}`, esperarMs: Number(falha.cabecalhos?.['retry-after']) * 1000 };
   }
 

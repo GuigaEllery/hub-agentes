@@ -28,8 +28,18 @@ const DEFINICAO = {
 
 export function registrarEventos(servidor, avisador, agente) {
   const pedido = (metodo) => z.object({ method: z.literal(metodo), params: z.looseObject({}).optional() });
+  // Um pedido recusado volta com HTTP 200; sem este registro, a recusa não aparece em lugar nenhum.
+  const comRegistro = (nome, fazer) => async (r) => {
+    try {
+      return await fazer(r.params);
+    } catch (e) {
+      const motivo = e.data?.reason ? ` (${e.data.reason})` : '';
+      avisador.registrar(`${agente.nome}: pedido de ${nome} recusado, código ${e.code ?? 'interno'}${motivo}`);
+      throw e;
+    }
+  };
   servidor.registerCapabilities({ events: {} });
   servidor.setRequestHandler(pedido('events/list'), () => ({ resultType: 'complete', events: [DEFINICAO] }));
-  servidor.setRequestHandler(pedido('events/subscribe'), (r) => avisador.assinarEvento(agente, r.params));
-  servidor.setRequestHandler(pedido('events/unsubscribe'), (r) => avisador.cancelarEvento(agente, r.params));
+  servidor.setRequestHandler(pedido('events/subscribe'), comRegistro('inscrição', (p) => avisador.assinarEvento(agente, p)));
+  servidor.setRequestHandler(pedido('events/unsubscribe'), comRegistro('cancelamento', (p) => avisador.cancelarEvento(agente, p)));
 }

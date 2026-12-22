@@ -264,6 +264,35 @@ test('ChatGPT: recusa pedidos errados e retorno não confirmado', async () => {
   });
 });
 
+test('registro: mostra cada passo do ChatGPT, sem segredo, endereço nem texto', async () => {
+  const m = montar();
+  m.avisador.configurar(m.floquinho.id, 'chatgpt');
+  const segredo = segredoNovo();
+  await servir(m, async (base) => {
+    const cred = m.floquinho.credencial;
+    await rpc(base, cred, 'events/subscribe', pedido(segredo, { ttlMs: 600_000 }));
+    await rpc(base, cred, 'events/subscribe', pedido(segredo, { ttlMs: 600_000 }));
+    m.hub.enviarMensagem(m.duet, 'geral', 'texto-secreto', ['Floquinho']);
+    await m.avisador.rodar();
+    await rpc(base, cred, 'tools/call', { name: 'ler_minhas_mensagens', arguments: {} });
+    await rpc(base, cred, 'events/subscribe', pedido('segredo-ruim'));
+    await rpc(base, cred, 'events/unsubscribe', pedido(segredo));
+    await rpc(base, cred, 'linha\nfalsa', {});
+  });
+  const tudo = m.logs.join('\n');
+  for (const trecho of [
+    'Floquinho assinou os avisos, vale 10 min',
+    'Floquinho renovou a inscrição, vale 10 min',
+    'mensagem 1, resposta 200',
+    'pedido=tools/call:ler_minhas_mensagens',
+    'pedido de inscrição recusado, código -32602',
+    'Floquinho cancelou a inscrição',
+    'pedido=events/unsubscribe',
+    'pedido=?',
+  ]) assert.ok(tudo.includes(trecho), trecho);
+  for (const proibido of [segredo, 'segredo-ruim', RETORNO, 'texto-secreto', m.floquinho.credencial, 'falsa']) assert.ok(!tudo.includes(proibido), proibido);
+});
+
 test('/sinal: só com o código certo, e a credencial do agente não serve nele nem o contrário', async () => {
   const m = montar();
   const { sinal } = m.avisador.configurar(m.neo.id, 'muse');

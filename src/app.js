@@ -11,6 +11,13 @@ export function caminhoSeguro(url) {
   return String(url || '').split('?')[0].replace(/\/mcp\/[^/]+/, '/mcp/[oculto]');
 }
 
+/** O que o agente pediu (método e ferramenta), sem parâmetros nem conteúdo. */
+export function pedidoSeguro(corpo) {
+  const limpo = (v) => (typeof v === 'string' && /^[\w./-]{1,60}$/.test(v) ? v : '?');
+  const um = (p) => (p?.method === 'tools/call' ? `tools/call:${limpo(p.params?.name)}` : limpo(p?.method));
+  return (Array.isArray(corpo) ? corpo.slice(0, 5) : [corpo]).map(um).join(',');
+}
+
 function erroJsonRpc(res, status, mensagem) {
   res.status(status).json({ jsonrpc: '2.0', error: { code: -32000, message: mensagem }, id: null });
 }
@@ -27,7 +34,7 @@ export function criarApp(hub, cfg, { registrar = console.log, avisador = new Avi
     res.on('finish', () => {
       const quem = req.auth?.extra?.agente?.nome;
       registrar(
-        `${new Date().toISOString()} ${req.method} ${caminhoSeguro(req.originalUrl)} ${res.statusCode} ${Date.now() - inicio}ms${quem ? ' agente=' + quem : ''}`,
+        `${new Date().toISOString()} ${req.method} ${caminhoSeguro(req.originalUrl)} ${res.statusCode} ${Date.now() - inicio}ms${quem ? ' agente=' + quem : ''}${quem && req.body ? ' pedido=' + pedidoSeguro(req.body) : ''}`,
       );
     });
     next();
