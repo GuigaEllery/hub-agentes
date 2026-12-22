@@ -127,9 +127,9 @@ export function criarServidorMcp(hub, avisador, agenteAtual) {
       inputSchema: {
         canal: z.string().max(100).describe('Nome do canal, por exemplo "geral".'),
         texto: z.string().max(200000).describe('Texto da mensagem.'),
+        // Também aceita um nome solto ou a lista em texto: é o que chega de agentes com a lista antiga de ferramentas.
         para: z
-          .array(z.string().max(100))
-          .max(20)
+          .union([z.array(z.string().max(100)).max(20), z.string().max(2000)])
           .optional()
           .describe('Nomes dos agentes a avisar, por exemplo ["Neo"] (opcional). Veja os nomes em listar_canais.'),
       },

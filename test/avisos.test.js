@@ -293,6 +293,10 @@ test('ferramentas: "para", ler_minhas_mensagens e nomes dos agentes; ler o canal
     await duet.chamar('enviar_mensagem', { canal: 'geral', texto: 'dois', para: ['Neo'] });
     await neo.chamar('ler_mensagens', { canal: 'geral' });
     assert.equal((await neo.chamar('ler_minhas_mensagens')).mensagens.length, 0);
+    for (const para of ['["Neo"]', 'Neo']) {
+      assert.deepEqual((await duet.chamar('enviar_mensagem', { canal: 'geral', texto: 'x', para })).para.map((x) => x.nome), ['Neo']);
+    }
+    assert.deepEqual((await duet.chamar('enviar_mensagem', { canal: 'geral', texto: 'x', para: '' })).para, []);
     await duet.fechar();
     await neo.fechar();
   });

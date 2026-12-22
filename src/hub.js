@@ -182,6 +182,14 @@ export class Hub {
 
   /** Troca os nomes em "para" pelos agentes. Nome errado é recusado antes de publicar. */
   destinatarios(agente, para) {
+    if (typeof para === 'string') {
+      try {
+        const lista = JSON.parse(para);
+        para = Array.isArray(lista) ? lista : [para];
+      } catch {
+        para = para.trim() ? [para] : [];
+      }
+    }
     const nomes = (Array.isArray(para) ? para : []).map((n) => String(n).trim().replace(/^@/, '').toLowerCase());
     if (!nomes.length) return [];
     const outros = this.db
